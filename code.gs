@@ -9,7 +9,7 @@ function getSpreadsheet() {
 }
 
 function doGet(e) {
-  const action = e.parameter ? e.parameter.action : "";
+  const action = e && e.parameter ? String(e.parameter.action || "") : "";
   let result = {};
 
   try {
@@ -35,13 +35,13 @@ function doGet(e) {
     } else if (action === "getBooks") {
       result = getTableData(ss, "Books");
     } else if (action === "getQuizList") {
-      result = getQuizListApi(ss);
+      result = typeof getQuizListApi === "function" ? getQuizListApi(ss) : [];
     } else if (action === "getQuizDetail") {
-      result = getQuizDetailApi(ss, e.parameter.quizId);
+      result = typeof getQuizDetailApi === "function" ? getQuizDetailApi(ss, e.parameter.quizId) : {};
     } else if (action === "getQuizSubmissions") {
-      result = getQuizSubmissionsApi(ss, e.parameter.quizId);
+      result = typeof getQuizSubmissionsApi === "function" ? getQuizSubmissionsApi(ss, e.parameter.quizId) : [];
     } else if (action === "getRoomStatus") {
-      result = getRoomStatusApi(ss, e.parameter.quizId);
+      result = typeof getRoomStatusApi === "function" ? getRoomStatusApi(ss, e.parameter.quizId) : {};
     } else {
       result = { status: "success", message: "API SIAMO PMR Running." };
     }
@@ -56,7 +56,8 @@ function doGet(e) {
 function doPost(e) {
   let result = {};
   try {
-    const data = JSON.parse(e.postData.contents);
+    const rawContents = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
+    const data = JSON.parse(rawContents);
     const action = data.action;
     const ss = getSpreadsheet();
 
@@ -66,14 +67,18 @@ function doPost(e) {
       result = updateMemberStatus(ss, data.id, data.status);
     } else if (action === "updateMemberDetails") {
       result = updateMemberDetails(ss, data);
+    } else if (action === "updateMemberProfile") {
+      result = updateMemberProfile(ss, data);
     } else if (action === "deleteMember") {
       result = deleteTableRow(ss, "Members", data.id);
     } else if (action === "saveHero") {
-      result = saveConfigData(ss, "Config_Hero", { title: data.title, desc: data.desc });
+      result = saveConfigData(ss, "Config_Hero", { title: data.title || "", desc: data.desc || "" });
     } else if (action === "saveSchedule") {
-      result = saveConfigData(ss, "Config_Schedule", { time: data.time, loc: data.loc });
+      result = saveConfigData(ss, "Config_Schedule", { time: data.time || "", loc: data.loc || "" });
     } else if (action === "saveStats") {
-      result = saveConfigData(ss, "Config_Stats", { totalMembers: data.totalMembers, currentBatch: data.currentBatch });
+      result = saveConfigData(ss, "Config_Stats", { totalMembers: data.totalMembers || "", currentBatch: data.currentBatch || "" });
+    } else if (action === "saveContacts") {
+      result = saveContactsList(ss, data.contacts);
     } else if (action === "addActivity") {
       result = addTableRow(ss, "Activities", [Date.now(), data.title, data.date, data.desc, data.quota, data.type, ""]);
     } else if (action === "deleteActivity") {
@@ -85,19 +90,19 @@ function doPost(e) {
     } else if (action === "deleteBook") {
       result = deleteTableRow(ss, "Books", data.id);
     } else if (action === "createQuiz") {
-      result = createQuizApi(ss, data);
+      result = typeof createQuizApi === "function" ? createQuizApi(ss, data) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "joinQuizRoom") {
-      result = joinQuizRoomApi(ss, data);
+      result = typeof joinQuizRoomApi === "function" ? joinQuizRoomApi(ss, data) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "startQuizRoom") {
-      result = startQuizRoomApi(ss, data.quizId || data.id);
+      result = typeof startQuizRoomApi === "function" ? startQuizRoomApi(ss, data.quizId || data.id) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "finishQuizRoom") {
-      result = finishQuizRoomApi(ss, data.quizId || data.id);
+      result = typeof finishQuizRoomApi === "function" ? finishQuizRoomApi(ss, data.quizId || data.id) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "deleteQuizRoom") {
-      result = deleteQuizRoomApi(ss, data.quizId || data.id);
+      result = typeof deleteQuizRoomApi === "function" ? deleteQuizRoomApi(ss, data.quizId || data.id) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "checkStudentExamAccess") {
-      result = checkStudentExamAccessApi(ss, data);
+      result = typeof checkStudentExamAccessApi === "function" ? checkStudentExamAccessApi(ss, data) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else if (action === "submitQuizResult") {
-      result = submitQuizResultApi(ss, data);
+      result = typeof submitQuizResultApi === "function" ? submitQuizResultApi(ss, data) : { status: "error", message: "Quiz API tidak ditemukan." };
     } else {
       result = { status: "error", message: "Aksi tidak dikenali." };
     }
@@ -119,7 +124,7 @@ function getOrCreateSheet(ss, sheetName) {
 function ensureMemberHeaders(sheet) {
   const requiredHeaders = [
     "id", "nama", "email", "password", "nik", "tempatLahir", "tglLahir",
-    "sekolah", "angkatan", "jabatan", "tingkatan", "namaOrtu", "noOrtu",
+    "sekolah", "angkatan", "kelas", "subKelas", "jabatan", "tingkatan", "namaOrtu", "noOrtu",
     "foto", "status", "hadir", "izin", "alpha", "skorKuis", "skorGame", "skorLain"
   ];
   if (sheet.getLastRow() === 0) {
@@ -141,7 +146,7 @@ function getConfigData(ss, sheetName) {
   const rows = sheet.getDataRange().getValues();
   let data = {};
   for (let i = 0; i < rows.length; i++) {
-    if (rows[i][0]) data[rows[i][0]] = rows[i][1];
+    if (rows[i][0]) data[String(rows[i][0]).trim()] = rows[i][1];
   }
   return data;
 }
@@ -156,12 +161,34 @@ function saveConfigData(ss, sheetName, dataObj) {
   return { status: "success" };
 }
 
+function saveContactsList(ss, contacts) {
+  const sheet = getOrCreateSheet(ss, "Contacts");
+  sheet.clear();
+  sheet.appendRow(["nama", "jabatan", "wa"]);
+  if (Array.isArray(contacts) && contacts.length > 0) {
+    const rows = contacts
+      .map(c => ({
+        nama: String(c.nama || "").trim(),
+        jabatan: String(c.jabatan || "").trim(),
+        wa: String(c.wa || "").replace(/\D/g, "")
+      }))
+      .filter(c => c.nama && c.wa)
+      .map(c => [c.nama, c.jabatan, c.wa]);
+
+    if (rows.length > 0) {
+      sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+    }
+  }
+  SpreadsheetApp.flush();
+  return { status: "success" };
+}
+
 function getTableData(ss, sheetName) {
   const sheet = getOrCreateSheet(ss, sheetName);
   if (sheetName === "Members") ensureMemberHeaders(sheet);
   const rows = sheet.getDataRange().getValues();
   if (rows.length <= 1) return [];
-  const headers = rows[0];
+  const headers = rows[0].map(h => String(h).trim());
   let data = [];
   for (let i = 1; i < rows.length; i++) {
     let obj = {};
@@ -184,7 +211,7 @@ function deleteTableRow(ss, sheetName, id) {
   const sheet = getOrCreateSheet(ss, sheetName);
   const rows = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]) === String(id)) {
+    if (String(rows[i][0]).trim() === String(id).trim()) {
       sheet.deleteRow(i + 1);
       SpreadsheetApp.flush();
       return { status: "success" };
@@ -202,12 +229,29 @@ function registerMember(ss, data) {
   const headers = ensureMemberHeaders(sheet);
   const id = Date.now();
   const rowMap = {
-    id: id, nama: data.nama || "", email: data.email || "", password: data.password || "",
-    nik: data.nik || "", tempatLahir: data.tempatLahir || "", tglLahir: data.tglLahir || "",
-    sekolah: data.sekolah || "SMPN 7 Pontianak", angkatan: data.angkatan || "",
-    jabatan: "Anggota", tingkatan: data.tingkatan || "Mula", namaOrtu: data.namaOrtu || "",
-    noOrtu: data.noOrtu || "", foto: data.foto || "", status: "PENDING",
-    hadir: 0, izin: 0, alpha: 0, skorKuis: 0, skorGame: 0, skorLain: 0
+    id: id,
+    nama: data.nama || "",
+    email: data.email || "",
+    password: data.password || "",
+    nik: data.nik || "",
+    tempatLahir: data.tempatLahir || "",
+    tglLahir: data.tglLahir || "",
+    sekolah: data.sekolah || "SMPN 7 Pontianak",
+    angkatan: data.angkatan || "",
+    kelas: data.kelas || "7",
+    subKelas: data.subKelas || "A",
+    jabatan: "Anggota",
+    tingkatan: data.tingkatan || "Mula",
+    namaOrtu: data.namaOrtu || "",
+    noOrtu: data.noOrtu || "",
+    foto: data.foto || "",
+    status: "PENDING",
+    hadir: 0,
+    izin: 0,
+    alpha: 0,
+    skorKuis: 0,
+    skorGame: 0,
+    skorLain: 0
   };
   sheet.appendRow(headers.map(h => rowMap[h] !== undefined ? rowMap[h] : ""));
   SpreadsheetApp.flush();
@@ -218,9 +262,12 @@ function updateMemberStatus(ss, id, newStatus) {
   const sheet = getOrCreateSheet(ss, "Members");
   const headers = ensureMemberHeaders(sheet);
   const rows = sheet.getDataRange().getValues();
+  const idCol = headers.indexOf("id") + 1;
+  const statusCol = headers.indexOf("status") + 1;
+
   for (let i = 2; i <= rows.length; i++) {
-    if (String(sheet.getRange(i, headers.indexOf("id") + 1).getValue()) === String(id)) {
-      sheet.getRange(i, headers.indexOf("status") + 1).setValue(newStatus);
+    if (String(sheet.getRange(i, idCol).getValue()).trim() === String(id).trim()) {
+      sheet.getRange(i, statusCol).setValue(String(newStatus).trim().toUpperCase());
       SpreadsheetApp.flush();
       return { status: "success" };
     }
@@ -232,15 +279,21 @@ function updateMemberDetails(ss, data) {
   const sheet = getOrCreateSheet(ss, "Members");
   const headers = ensureMemberHeaders(sheet);
   const rows = sheet.getDataRange().getValues();
+  const idCol = headers.indexOf("id") + 1;
+
   for (let i = 2; i <= rows.length; i++) {
-    if (String(sheet.getRange(i, headers.indexOf("id") + 1).getValue()) === String(data.id)) {
-      if (data.status !== undefined) sheet.getRange(i, headers.indexOf("status") + 1).setValue(data.status);
+    if (String(sheet.getRange(i, idCol).getValue()).trim() === String(data.id).trim()) {
+      if (data.status !== undefined) sheet.getRange(i, headers.indexOf("status") + 1).setValue(String(data.status).trim().toUpperCase());
       if (data.jabatan !== undefined) sheet.getRange(i, headers.indexOf("jabatan") + 1).setValue(data.jabatan);
       if (data.tingkatan !== undefined) sheet.getRange(i, headers.indexOf("tingkatan") + 1).setValue(data.tingkatan);
-      if (data.hadir !== undefined) sheet.getRange(i, headers.indexOf("hadir") + 1).setValue(Number(data.hadir));
-      if (data.izin !== undefined) sheet.getRange(i, headers.indexOf("izin") + 1).setValue(Number(data.izin));
-      if (data.alpha !== undefined) sheet.getRange(i, headers.indexOf("alpha") + 1).setValue(Number(data.alpha));
-      if (data.skorLain !== undefined) sheet.getRange(i, headers.indexOf("skorLain") + 1).setValue(Number(data.skorLain));
+      if (data.kelas !== undefined) sheet.getRange(i, headers.indexOf("kelas") + 1).setValue(data.kelas);
+      if (data.subKelas !== undefined) sheet.getRange(i, headers.indexOf("subKelas") + 1).setValue(data.subKelas);
+      if (data.angkatan !== undefined) sheet.getRange(i, headers.indexOf("angkatan") + 1).setValue(data.angkatan);
+      if (data.hadir !== undefined) sheet.getRange(i, headers.indexOf("hadir") + 1).setValue(Number(data.hadir) || 0);
+      if (data.izin !== undefined) sheet.getRange(i, headers.indexOf("izin") + 1).setValue(Number(data.izin) || 0);
+      if (data.alpha !== undefined) sheet.getRange(i, headers.indexOf("alpha") + 1).setValue(Number(data.alpha) || 0);
+      if (data.skorLain !== undefined) sheet.getRange(i, headers.indexOf("skorLain") + 1).setValue(Number(data.skorLain) || 0);
+      if (data.foto !== undefined) sheet.getRange(i, headers.indexOf("foto") + 1).setValue(data.foto);
       SpreadsheetApp.flush();
       return { status: "success" };
     }
@@ -248,12 +301,49 @@ function updateMemberDetails(ss, data) {
   return { status: "error", message: "Member tidak ditemukan." };
 }
 
+function updateMemberProfile(ss, data) {
+  const sheet = getOrCreateSheet(ss, "Members");
+  const headers = ensureMemberHeaders(sheet);
+  const rows = sheet.getDataRange().getValues();
+  const idCol = headers.indexOf("id") + 1;
+  const emailCol = headers.indexOf("email") + 1;
+
+  for (let i = 2; i <= rows.length; i++) {
+    const rowId = String(sheet.getRange(i, idCol).getValue()).trim();
+    const rowEmail = String(sheet.getRange(i, emailCol).getValue()).trim().toLowerCase();
+    const matchId = data.id && rowId === String(data.id).trim();
+    const matchEmail = data.email && rowEmail === String(data.email).trim().toLowerCase();
+
+    if (matchId || matchEmail) {
+      const editableFields = [
+        "nama", "nik", "tempatLahir", "tglLahir",
+        "sekolah", "angkatan", "kelas", "subKelas",
+        "tingkatan", "namaOrtu", "noOrtu", "foto"
+      ];
+
+      editableFields.forEach(field => {
+        if (data[field] !== undefined) {
+          const colIdx = headers.indexOf(field);
+          if (colIdx !== -1) {
+            sheet.getRange(i, colIdx + 1).setValue(data[field]);
+          }
+        }
+      });
+
+      SpreadsheetApp.flush();
+      return { status: "success", message: "Profil berhasil disimpan ke database." };
+    }
+  }
+
+  return { status: "error", message: "Data anggota tidak ditemukan." };
+}
+
 function registerActivityParticipant(ss, activityId, memberName) {
   const sheet = getOrCreateSheet(ss, "Activities");
   const rows = sheet.getDataRange().getValues();
   const headers = rows[0];
   for (let i = 2; i <= rows.length; i++) {
-    if (String(sheet.getRange(i, headers.indexOf("id") + 1).getValue()) === String(activityId)) {
+    if (String(sheet.getRange(i, headers.indexOf("id") + 1).getValue()).trim() === String(activityId).trim()) {
       let partsStr = String(sheet.getRange(i, headers.indexOf("participants") + 1).getValue() || "");
       let parts = partsStr ? partsStr.split(",").filter(Boolean) : [];
       if (parts.includes(memberName)) return { status: "error", message: "Sudah terdaftar." };

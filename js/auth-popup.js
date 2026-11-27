@@ -105,13 +105,13 @@ const AuthPopup = {
               </div>
               <div class="input-group">
                 <label>Nomor HP Orang Tua</label>
-                <input type="text" id="regNoOrtu" placeholder="08xxxxxxxxxx" required>
+                <input type="number" id="regNoOrtu" placeholder="08xxxxxxxxxx" required>
               </div>
             </div>
             <div class="input-row">
               <div class="input-group">
                 <label>Angkatan</label>
-                <input type="text" id="regAngkatan" placeholder="Contoh: 2026" required>
+                <input type="number" id="regAngkatan" placeholder="Contoh: 12" inputmode="numeric" required >
               </div>
               <div class="input-group">
                 <label>Foto Profil</label>

@@ -15,9 +15,10 @@
         <li class="menu-item active" data-target="panelHomeEdit"><span>Kelola Beranda</span></li>
         <li class="menu-item" data-target="panelMembers"><span>Data Anggota & Poin</span></li>
         <li class="menu-item" data-target="panelActivities"><span>Kelola Kegiatan</span></li>
+        <li class="menu-item" data-target="panelDocs"><span>Dokumentasi Kegiatan</span></li>
         <li class="menu-item" data-target="panelBooks"><span>Perpus Buku PMR</span></li>
       </ul>
-      <div class="sidebar-footer"><button id="btnAdminLogout" class="btn-logout-admin">Keluar Admin</button></div>
+      <div class="sidebar-footer"><button type="button" id="btnAdminLogout" class="btn-logout-admin">Keluar Admin</button></div>
     </aside>
 
     <main class="admin-main">
@@ -40,6 +41,25 @@
             </div>
             <button type="submit" class="btn-primary-admin">Simpan Perubahan Beranda</button>
           </form>
+        </div>
+
+        <!-- PENGATURAN KONTAK PENGURUS INTI -->
+        <div class="card-admin" style="margin-top: 20px;">
+          <h3>📞 Pengaturan Kontak Pengurus Inti</h3>
+          <p class="subtitle-admin" style="margin-bottom: 14px;">Atur daftar kontak pengurus yang tampil di Beranda anggota. Nomor WA gunakan format internasional tanpa tanda + (contoh: <code>6281234567890</code>).</p>
+
+          <form id="formAddContact" class="form-admin">
+            <div class="input-grid-2">
+              <div class="input-group"><label>Nama Pengurus</label><input type="text" id="contactName" placeholder="Contoh: Afdal Farid" required></div>
+              <div class="input-group"><label>Jabatan</label><input type="text" id="contactRole" placeholder="Contoh: Ketua PMR / Pelatih" required></div>
+            </div>
+            <div class="input-group"><label>Nomor WhatsApp (628...)</label><input type="text" id="contactWa" placeholder="628xxxxxxxxxx" required></div>
+            <button type="submit" class="btn-primary-admin">Tambah Kontak</button>
+          </form>
+
+          <div id="adminContactsList" style="margin-top: 18px;"></div>
+
+          <button type="button" id="btnSaveContacts" class="btn-primary-admin" style="margin-top: 12px; background: #15803d;">💾 Simpan Daftar Kontak ke Beranda</button>
         </div>
       </section>
 
@@ -111,7 +131,45 @@
         </div>
       </section>
 
-      <!-- 4. KELOLA BUKU -->
+      <!-- 4. KELOLA DOKUMENTASI KEGIATAN -->
+      <section id="panelDocs" class="admin-panel hidden">
+        <div class="card-admin">
+          <h3>📸 Kelola Artikel & Dokumentasi Kegiatan</h3>
+          <p class="subtitle-admin" style="margin-bottom: 14px;">Unggah foto dokumentasi beserta tanggal dan cerita/artikel lengkap kegiatan agar anggota dapat membacanya dalam tampilan artikel layar penuh.</p>
+          <form id="formAddDoc" class="form-admin">
+            <div class="input-grid-2">
+              <div class="input-group"><label>Judul Dokumentasi / Artikel</label><input type="text" id="docTitle" placeholder="Contoh: Juara 1 Pertolongan Pertama Jumbara 2026" required></div>
+              <div class="input-group"><label>Tanggal Kegiatan</label><input type="date" id="docDate" required></div>
+            </div>
+            <div class="input-grid-2">
+              <div class="input-group">
+                <label>Kategori Dokumentasi</label>
+                <select id="docCategory">
+                  <option value="umum">Kegiatan Umum / Latihan</option>
+                  <option value="lomba">Dokumentasi Lomba / Prestasi</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label>Pilih Foto Kegiatan (File Gambar)</label>
+                <input type="file" id="docImgFile" accept="image/*">
+              </div>
+            </div>
+            <div class="input-group">
+              <label>Atau Tempel URL Foto Langsung (Opsional jika tidak upload file)</label>
+              <input type="url" id="docImgUrl" placeholder="https://...">
+            </div>
+            <div class="input-group">
+              <label>Deskripsi / Isi Artikel Lengkap (Pisahkan paragraf dengan Enter)</label>
+              <textarea id="docDesc" rows="5" placeholder="Tuliskan kronologi, keseruan, atau laporan lengkap kegiatan di sini..." required></textarea>
+            </div>
+            <button type="submit" class="btn-primary-admin">Publikasikan Dokumentasi</button>
+          </form>
+
+          <div id="adminDocsList" style="margin-top: 22px;"></div>
+        </div>
+      </section>
+
+      <!-- 5. KELOLA BUKU -->
       <section id="panelBooks" class="admin-panel hidden">
         <div class="card-admin">
           <h3>📚 Upload Buku / Modul Materi PMR</h3>

@@ -5,9 +5,100 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnLogout = document.getElementById('btnLogout');
   const changePhotoInput = document.getElementById('changePhotoInput');
 
-  let currentUser = null;
+  const btnHamburger = document.getElementById('btnHamburger');
+  const navMenuDrawer = document.getElementById('navMenuDrawer');
 
-  // 1. Cek Sesi Login dengan Pengaman Fallback Anti-Blank
+  if (btnHamburger && navMenuDrawer) {
+    btnHamburger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = navMenuDrawer.classList.toggle('open');
+      btnHamburger.classList.toggle('open', isOpen);
+      btnHamburger.setAttribute('aria-expanded', String(isOpen));
+    });
+
+    navMenuDrawer.querySelectorAll('.nav-link').forEach((item) => {
+      item.addEventListener('click', () => {
+        navMenuDrawer.classList.remove('open');
+        btnHamburger.classList.remove('open');
+        btnHamburger.setAttribute('aria-expanded', 'false');
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#appNavbar')) {
+        navMenuDrawer.classList.remove('open');
+        btnHamburger.classList.remove('open');
+        btnHamburger.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  let currentUser = null;
+  let publicDocsCache = [];
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatArticleParagraphs(text) {
+    const lines = String(text || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) return '<p>Tidak ada deskripsi tambahan.</p>';
+    return lines.map(p => `<p style="margin:0 0 16px; line-height:1.8; font-size:15.5px; color:#1f2937;">${escapeHtml(p)}</p>`).join('');
+  }
+
+  window.openDocArticleFullscreen = function(index) {
+    const doc = publicDocsCache[index];
+    if (!doc) return;
+
+    const existing = document.getElementById('fullscreenDocArticleModal');
+    if (existing) existing.remove();
+
+    const catBadge = doc.category === 'lomba' ? '🏆 Dokumentasi Lomba' : '📸 Dokumentasi Kegiatan';
+    const modal = document.createElement('div');
+    modal.id = 'fullscreenDocArticleModal';
+    modal.style.cssText = 'position:fixed; inset:0; width:100vw; height:100vh; background:#ffffff; z-index:10020; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column;';
+
+    modal.innerHTML = `
+      <div style="position:sticky; top:0; z-index:10; background:rgba(255,255,255,0.95); backdrop-filter:blur(8px); border-bottom:1.5px solid #e5e7eb; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <span style="font-size:12px; font-weight:800; color:#dc2626; background:#fee2e2; padding:5px 12px; border-radius:999px;">${catBadge}</span>
+        <button type="button" id="closeFullscreenDocBtn" style="background:#111827; color:#ffffff; border:none; padding:8px 16px; border-radius:999px; font-size:13px; font-weight:700; cursor:pointer;">✕ Tutup Artikel</button>
+      </div>
+      <article style="width:100%; max-width:820px; margin:0 auto; padding:24px 20px 64px; box-sizing:border-box;">
+        <div style="font-size:13px; font-weight:700; color:#6b7280; margin-bottom:8px;">📅 ${escapeHtml(doc.date || '-')} • SIAMO PMR SMP Negeri 7 Pontianak</div>
+        <h1 style="font-size:clamp(22px, 4vw, 32px); font-weight:800; color:#111827; line-height:1.25; margin:0 0 20px;">${escapeHtml(doc.title || 'Dokumentasi Kegiatan')}</h1>
+        ${doc.img ? `
+          <figure style="margin:0 0 24px;">
+            <img src="${doc.img}" alt="${escapeHtml(doc.title)}" style="width:100%; max-height:480px; object-fit:cover; border-radius:16px; border:1px solid #e5e7eb; box-shadow:0 8px 24px rgba(0,0,0,0.08);">
+          </figure>
+        ` : ''}
+        <div style="border-top:1px solid #e5e7eb; padding-top:20px;">
+          ${formatArticleParagraphs(doc.desc)}
+        </div>
+      </article>
+    `;
+
+    document.body.appendChild(modal);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const closeModal = () => {
+      document.body.style.overflow = prevOverflow;
+      modal.remove();
+      document.removeEventListener('keydown', escHandler);
+    };
+
+    const escHandler = (ev) => {
+      if (ev.key === 'Escape') closeModal();
+    };
+
+    document.getElementById('closeFullscreenDocBtn').onclick = closeModal;
+    document.addEventListener('keydown', escHandler);
+  };
+
   const savedUser = (typeof AuthSession !== 'undefined' && AuthSession.getUser) ? AuthSession.getUser() : null;
 
   if (savedUser && savedUser.email) {
@@ -50,7 +141,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Sinkronkan data terbaru user yang sedang login
   async function refreshCurrentUserFromServer() {
     if (!currentUser || !currentUser.email) return;
     try {
@@ -65,38 +155,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   }
 
-  // Toggle Menu Hamburger di HP
-  const btnHamburger = document.getElementById('btnHamburger');
-  const navMenuDrawer = document.getElementById('navMenuDrawer');
-
-  if (btnHamburger && navMenuDrawer) {
-    btnHamburger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isOpen = navMenuDrawer.classList.toggle('open');
-      btnHamburger.classList.toggle('open', isOpen);
-      btnHamburger.setAttribute('aria-expanded', String(isOpen));
-    });
-
-    // Tutup menu otomatis setelah salah satu item diklik di HP
-    navMenuDrawer.querySelectorAll('.nav-link').forEach((item) => {
-      item.addEventListener('click', () => {
-        navMenuDrawer.classList.remove('open');
-        btnHamburger.classList.remove('open');
-        btnHamburger.setAttribute('aria-expanded', 'false');
-      });
-    });
-
-    // Tutup menu jika klik di luar area navbar
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('#appNavbar')) {
-        navMenuDrawer.classList.remove('open');
-        btnHamburger.classList.remove('open');
-        btnHamburger.setAttribute('aria-expanded', 'false');
-      }
-    });
-  }
-
-  // 2. Event Listener Form Masuk & Daftar
   function initAuthListeners() {
     const formMasuk = document.getElementById('modalFormMasuk');
     const formDaftar = document.getElementById('modalFormDaftar');
@@ -153,7 +211,15 @@ document.addEventListener('DOMContentLoaded', () => {
         submitBtn.disabled = true;
         submitBtn.innerText = 'Mengirim...';
 
-        const nik = document.getElementById('regNik').value.trim();
+        const noOrtu = document.getElementById('regNoOrtu').value.trim();
+        if (noOrtu.length <= 10 || isNaN(noOrtu)) {
+          alert('Nomor ortu harus diisi dengan benar (minimal 11 digit angka)!');
+          submitBtn.disabled = false;
+          submitBtn.innerText = 'Daftar Akun Sekarang';
+          return;
+        }
+
+        const nik = document.getElementById('regNik').value.trim().replace(/\D/g, "");
         if (nik.length !== 16 || isNaN(nik)) {
           alert('NIK harus 16 digit angka!');
           submitBtn.disabled = false;
@@ -173,14 +239,14 @@ document.addEventListener('DOMContentLoaded', () => {
           email: document.getElementById('regEmail').value.trim().toLowerCase(),
           password: document.getElementById('regPassword').value.trim(),
           nik: nik,
-          tempatLahir: document.getElementById('regTempatLahir').value.trim(),
+          tempatLahir: document.getElementById('regTempatLahir').value.trim().toUpperCase(),
           tglLahir: document.getElementById('regTglLahir').value,
           kelas: document.getElementById('regKelas').value,
           subKelas: document.getElementById('regSubKelas').value,
           sekolah: document.getElementById('regSekolah').value,
           tingkatan: document.getElementById('regTingkatan').value,
           namaOrtu: document.getElementById('regNamaOrtu').value.trim(),
-          noOrtu: document.getElementById('regNoOrtu').value.trim(),
+          noOrtu: noOrtu,
           angkatan: document.getElementById('regAngkatan').value.trim(),
           jabatan: 'Anggota',
           foto: fotoBase64
@@ -205,7 +271,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // 3. Navigasi Antar Halaman Publik
   const navLinks = document.querySelectorAll('.nav-link');
   const pageSections = document.querySelectorAll('.page-section');
 
@@ -234,7 +299,81 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 4. Muat Data Publik (Anti-Cache)
+  function renderActivitiesList(acts) {
+    const container = document.getElementById('publicActivitiesContainer');
+    if (!container) return;
+
+    const list = Array.isArray(acts) ? acts.filter(a => a && (a.title || a.date || a.desc)) : [];
+    if (!list.length) {
+      container.innerHTML = '<p class="text-center">Belum ada jadwal kegiatan.</p>';
+      return;
+    }
+
+    const userBatch = currentUser ? String(currentUser.angkatan || '').trim() : '';
+
+    container.innerHTML = list.map(a => {
+      const parts = a.participants ? String(a.participants).split(",").map(s => s.trim()).filter(Boolean) : [];
+      const isRegistered = currentUser && parts.includes(currentUser.nama);
+      const quotaNum = parseInt(a.quota) || 0;
+      const isFull = quotaNum > 0 && parts.length >= quotaNum;
+
+      const targetBatch = String(a.targetBatch || 'BEBAS').trim() || 'BEBAS';
+      const batchQuota = parseInt(a.batchQuota) || 0;
+      const isFreeBatch = targetBatch.toUpperCase() === 'BEBAS';
+      const batchMatch = isFreeBatch || !userBatch || targetBatch.toLowerCase() === userBatch.toLowerCase();
+      const batchFull = !isFreeBatch && batchQuota > 0 && parts.length >= batchQuota;
+
+      const targetText = isFreeBatch
+        ? `Bebas (Semua Angkatan)${batchQuota > 0 ? ` • Butuh ${batchQuota} orang` : ''}`
+        : `Angkatan ${targetBatch} • Butuh ${batchQuota > 0 ? batchQuota + ' orang' : 'bebas'}`;
+
+      let actionButtonHtml = '';
+      if (isRegistered) {
+        actionButtonHtml = '<span class="badge-active">✅ Anda Sudah Terdaftar</span>';
+      } else if (!batchMatch) {
+        actionButtonHtml = `<button class="btn-secondary" disabled>Khusus Angkatan ${targetBatch}</button>`;
+      } else if (isFull || batchFull) {
+        actionButtonHtml = '<button class="btn-secondary" disabled>Kuota Sudah Penuh</button>';
+      } else {
+        actionButtonHtml = `<button id="btnAct_${a.id}" onclick="registerActivity('${a.id}')" class="btn-primary">Daftar Kegiatan</button>`;
+      }
+
+      return `
+        <div class="activity-card">
+          <h4>${a.title || '-'}</h4>
+          <p><strong>📅 Tanggal:</strong> ${a.date || '-'}</p>
+          <p><strong>🎯 Angkatan & Kebutuhan:</strong> ${targetText}</p>
+          <p><strong>📝 Deskripsi:</strong> ${a.desc || '-'}</p>
+          ${a.type === 'biasa' ? '<span class="badge-code">ℹ️ Pemberitahuan Umum</span>' : `
+            <p><strong>👥 Kuota Terdaftar:</strong> ${parts.length} / ${quotaNum} Peserta</p>
+            <div style="margin-top:15px;">
+              ${actionButtonHtml}
+            </div>
+          `}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderDocCardsHtml(items) {
+    return items.map(d => {
+      const idx = publicDocsCache.indexOf(d);
+      const rawDesc = String(d.desc || '');
+      const excerpt = rawDesc.length > 135 ? rawDesc.slice(0, 135) + '...' : rawDesc;
+      return `
+        <div class="doc-card" onclick="openDocArticleFullscreen(${idx})" style="cursor:pointer; transition:transform 0.16s ease;">
+          <img src="${d.img}" alt="${escapeHtml(d.title)}" class="doc-img">
+          <div class="doc-body">
+            <span class="doc-date">📅 ${escapeHtml(d.date)}</span>
+            <h4>${escapeHtml(d.title)}</h4>
+            <p>${escapeHtml(excerpt)}</p>
+            <button type="button" onclick="event.stopPropagation(); openDocArticleFullscreen(${idx})" class="btn-primary" style="margin-top:10px; padding:8px 14px; font-size:12px;">📖 Baca Artikel Lengkap</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
   async function loadPublicData() {
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getPublicData&t=${Date.now()}`);
@@ -244,20 +383,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.hero) {
           const hTitle = document.getElementById('homeHeroTitle');
           const hDesc = document.getElementById('homeHeroDesc');
-          if (hTitle) hTitle.innerText = data.hero.title || 'Selamat Datang di Portal SIAMO PMR';
-          if (hDesc) hDesc.innerText = data.hero.desc || 'Wadah pembinaan kepalangmerahan remaja.';
+          if (hTitle) hTitle.innerText = data.hero.title || 'MEMUAT...';
+          if (hDesc) hDesc.innerText = data.hero.desc || 'MEMUAT...';
         }
         if (data.schedule) {
           const sTime = document.getElementById('scheduleTimeText');
           const sLoc = document.getElementById('scheduleLocText');
-          if (sTime) sTime.innerText = data.schedule.time || 'Setiap Sabtu, 15.00 WIB';
-          if (sLoc) sLoc.innerText = data.schedule.loc || 'Lapangan Sekolah';
+          if (sTime) sTime.innerText = data.schedule.time || 'MEMUAT...';
+          if (sLoc) sLoc.innerText = data.schedule.loc || 'MEMUAT...';
         }
         if (data.stats) {
           const stTotal = document.getElementById('statTotalMembers');
           const stBatch = document.getElementById('statCurrentBatch');
-          if (stTotal) stTotal.innerText = data.stats.totalMembers || '120+';
-          if (stBatch) stBatch.innerText = data.stats.currentBatch || '2025 / 2026';
+          if (stTotal) stTotal.innerText = data.stats.totalMembers || 'MEMUAT...';
+          if (stBatch) stBatch.innerText = data.stats.currentBatch || 'MEMUAT...';
         }
         if (data.contacts) {
           const contBox = document.getElementById('homeContactsContainer');
@@ -272,27 +411,25 @@ document.addEventListener('DOMContentLoaded', () => {
             `).join('') : '<p class="text-center">Belum ada kontak pengurus.</p>';
           }
         }
+        if (data.activities) {
+          renderActivitiesList(data.activities);
+        }
         if (data.docs) {
+          publicDocsCache = Array.isArray(data.docs) ? [...data.docs].reverse() : [];
           const docLombaCont = document.getElementById('docLombaContainer');
           const docUmumCont = document.getElementById('docUmumContainer');
-          const lombaItems = data.docs.filter(d => d.category === 'lomba');
-          const umumItems = data.docs.filter(d => d.category === 'umum');
+          const lombaItems = publicDocsCache.filter(d => d.category === 'lomba');
+          const umumItems = publicDocsCache.filter(d => d.category !== 'lomba');
 
           if (docLombaCont) {
-            docLombaCont.innerHTML = lombaItems.length ? lombaItems.map(d => `
-              <div class="doc-card">
-                <img src="${d.img}" alt="${d.title}" class="doc-img zoomable" onclick="openZoomImage(this.src)">
-                <div class="doc-body"><span class="doc-date">📅 ${d.date}</span><h4>${d.title}</h4><p>${d.desc}</p></div>
-              </div>
-            `).join('') : '<p class="text-center">Belum ada dokumentasi lomba.</p>';
+            docLombaCont.innerHTML = lombaItems.length
+              ? renderDocCardsHtml(lombaItems)
+              : '<p class="text-center">Belum ada dokumentasi lomba.</p>';
           }
           if (docUmumCont) {
-            docUmumCont.innerHTML = umumItems.length ? umumItems.map(d => `
-              <div class="doc-card">
-                <img src="${d.img}" alt="${d.title}" class="doc-img zoomable" onclick="openZoomImage(this.src)">
-                <div class="doc-body"><span class="doc-date">📅 ${d.date}</span><h4>${d.title}</h4><p>${d.desc}</p></div>
-              </div>
-            `).join('') : '<p class="text-center">Belum ada dokumentasi umum.</p>';
+            docUmumCont.innerHTML = umumItems.length
+              ? renderDocCardsHtml(umumItems)
+              : '<p class="text-center">Belum ada dokumentasi umum.</p>';
           }
         }
         if (data.links) {
@@ -305,7 +442,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { console.error('Error loadPublicData:', err); }
   }
 
-  // 5. Muat Daftar Anggota Aktif (Dengan Filter Angkatan Terdaftar)
   let cachedActiveMembers = [];
   let selectedPublicAngkatan = 'ALL';
 
@@ -385,7 +521,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
   }
 
-  // 6. Muat Leaderboard
   window.switchRankTab = function(type) {
     ['btnRankQuiz', 'btnRankGame', 'btnRankLatihan'].forEach(id => document.getElementById(id)?.classList.remove('active'));
     ['rankQuizContainer', 'rankGameContainer', 'rankLatihanContainer'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
@@ -455,7 +590,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // 7. Muat Kegiatan & Pendaftaran Kuota
   async function loadPublicActivities() {
     const container = document.getElementById('publicActivitiesContainer');
     if (!container) return;
@@ -464,33 +598,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getActivities&t=${Date.now()}`);
       const acts = await res.json();
-      if (!acts.length) {
-        container.innerHTML = '<p class="text-center">Belum ada jadwal kegiatan.</p>';
-        return;
-      }
-
-      container.innerHTML = acts.map(a => {
-        let parts = a.participants ? String(a.participants).split(",").filter(Boolean) : [];
-        let isRegistered = currentUser && parts.includes(currentUser.nama);
-        let quotaNum = parseInt(a.quota) || 0;
-        let isFull = quotaNum > 0 && parts.length >= quotaNum;
-
-        return `
-          <div class="activity-card">
-            <h4>${a.title}</h4>
-            <p><strong>📅 Tanggal:</strong> ${a.date}</p>
-            <p><strong>📝 Deskripsi:</strong> ${a.desc}</p>
-            ${a.type === 'biasa' ? '<span class="badge-code">ℹ️ Pemberitahuan Umum</span>' : `
-              <p><strong>👥 Kuota Terdaftar:</strong> ${parts.length} / ${quotaNum} Peserta</p>
-              <div style="margin-top:15px;">
-                ${isRegistered ? '<span class="badge-active">✅ Anda Sudah Terdaftar</span>' : 
-                  isFull ? '<button class="btn-secondary" disabled>Kuota Sudah Penuh</button>' : 
-                  `<button id="btnAct_${a.id}" onclick="registerActivity(${a.id})" class="btn-primary">Daftar Kegiatan</button>`}
-              </div>
-            `}
-          </div>
-        `;
-      }).join('');
+      renderActivitiesList(acts);
     } catch (err) {
       container.innerHTML = '<p class="text-center" style="color:red;">Gagal memuat kegiatan.</p>';
     }
@@ -504,7 +612,12 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
         method: 'POST',
-        body: JSON.stringify({ action: 'registerActivity', activityId, memberName: currentUser.nama })
+        body: JSON.stringify({
+          action: 'registerActivity',
+          activityId,
+          memberName: currentUser.nama,
+          memberBatch: currentUser.angkatan || ''
+        })
       });
       const data = await res.json();
       alert(data.message);
@@ -515,7 +628,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // 8. Muat Buku PMR
   async function loadPublicBooks() {
     const container = document.getElementById('publicBooksContainer');
     if (!container) return;
@@ -556,7 +668,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  // 9. Render Profil & Kartu ID
   function renderUserData() {
     if (!currentUser) return;
     document.getElementById('userGreeting').innerText = currentUser.nama;
@@ -598,12 +709,42 @@ document.addEventListener('DOMContentLoaded', () => {
   if (changePhotoInput) {
     changePhotoInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
-      if (!file) return;
-      const base64 = await compressImage(file, 200, 0.5);
-      currentUser.foto = base64;
-      if (typeof AuthSession !== 'undefined') AuthSession.updatePhoto(base64);
-      renderUserData();
-      alert('Foto profil berhasil diperbarui!');
+      if (!file || !currentUser) return;
+
+      const labelBtn = document.querySelector('label[for="changePhotoInput"]');
+      if (labelBtn) labelBtn.style.pointerEvents = 'none';
+
+      try {
+        const base64 = await compressImage(file, 200, 0.5);
+        const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'updateMemberProfile',
+            id: currentUser.id,
+            email: currentUser.email,
+            foto: base64
+          })
+        });
+        const data = await res.json();
+
+        if (data.status === 'success') {
+          currentUser.foto = base64;
+          if (typeof AuthSession !== 'undefined' && AuthSession.saveUser) {
+            AuthSession.saveUser(currentUser);
+          } else if (typeof AuthSession !== 'undefined' && AuthSession.updatePhoto) {
+            AuthSession.updatePhoto(base64);
+          }
+          renderUserData();
+          alert('Foto profil berhasil disimpan!');
+        } else {
+          alert(data.message || 'Gagal menyimpan foto profil.');
+        }
+      } catch (err) {
+        alert('Kesalahan jaringan saat menyimpan foto: ' + err);
+      } finally {
+        changePhotoInput.value = '';
+        if (labelBtn) labelBtn.style.pointerEvents = '';
+      }
     });
   }
 
