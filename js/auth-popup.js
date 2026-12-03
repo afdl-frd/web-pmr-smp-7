@@ -59,7 +59,7 @@ const AuthPopup = {
               </div>
               <div class="input-group">
                 <label>NIK (16 Digit)</label>
-                <input type="text" id="regNik" maxlength="16" placeholder="Nomor Induk Kependudukan" required>
+                <input type="text" id="regNik" maxlength="17" placeholder="Nomor Induk Kependudukan" required>
               </div>
             </div>
             <div class="input-row">
