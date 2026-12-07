@@ -7,6 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnHamburger = document.getElementById('btnHamburger');
   const navMenuDrawer = document.getElementById('navMenuDrawer');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const pageSections = document.querySelectorAll('.page-section');
 
   if (btnHamburger && navMenuDrawer) {
     btnHamburger.addEventListener('click', (e) => {
@@ -35,6 +37,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let currentUser = null;
   let publicDocsCache = [];
+  let publicBooksCache = [];
+  let selectedBookCategory = 'ALL';
+  let cachedActiveMembers = [];
+  let selectedPublicAngkatan = 'ALL';
 
   function escapeHtml(str) {
     return String(str || '')
@@ -44,12 +50,24 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/"/g, '&quot;');
   }
 
+  function isSafeHttpUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (e) {
+      return false;
+    }
+  }
+
   function formatArticleParagraphs(text) {
     const lines = String(text || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
     if (!lines.length) return '<p>Tidak ada deskripsi tambahan.</p>';
     return lines.map(p => `<p style="margin:0 0 16px; line-height:1.8; font-size:15.5px; color:#1f2937;">${escapeHtml(p)}</p>`).join('');
   }
 
+  // --- MODAL ARTIKEL DOKUMENTASI LAYAR PENUH ---
   window.openDocArticleFullscreen = function(index) {
     const doc = publicDocsCache[index];
     if (!doc) return;
@@ -72,7 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <h1 style="font-size:clamp(22px, 4vw, 32px); font-weight:800; color:#111827; line-height:1.25; margin:0 0 20px;">${escapeHtml(doc.title || 'Dokumentasi Kegiatan')}</h1>
         ${doc.img ? `
           <figure style="margin:0 0 24px;">
-            <img src="${doc.img}" alt="${escapeHtml(doc.title)}" style="width:100%; max-height:480px; object-fit:cover; border-radius:16px; border:1px solid #e5e7eb; box-shadow:0 8px 24px rgba(0,0,0,0.08);">
+            <img src="${escapeHtml(doc.img)}" alt="${escapeHtml(doc.title)}" style="width:100%; max-height:480px; object-fit:cover; border-radius:16px; border:1px solid #e5e7eb; box-shadow:0 8px 24px rgba(0,0,0,0.08);">
           </figure>
         ` : ''}
         <div style="border-top:1px solid #e5e7eb; padding-top:20px;">
@@ -99,24 +117,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', escHandler);
   };
 
-  const savedUser = (typeof AuthSession !== 'undefined' && AuthSession.getUser) ? AuthSession.getUser() : null;
-
-  if (savedUser && savedUser.email) {
-    currentUser = savedUser;
-    const st = String(currentUser.status || currentUser.statusAcc || 'PENDING').trim().toUpperCase();
-    if (st === 'APPROVED') {
-      if (dynamicAuthContainer) dynamicAuthContainer.innerHTML = '';
-      if (appNavbar) appNavbar.classList.remove('hidden');
-      document.getElementById('pageHome')?.classList.remove('hidden');
-      loadPublicData();
-      renderUserData();
-      checkNotifications();
-      refreshCurrentUserFromServer();
-    } else {
-      if (dynamicAuthContainer) dynamicAuthContainer.innerHTML = '';
-      pendingPanel?.classList.remove('hidden');
+  // --- MANAJEMEN SESI, LOGIN, & HALAMAN PENDING ---
+  function showLoginModal() {
+    if (typeof AuthSession !== 'undefined' && AuthSession.clearSession) {
+      AuthSession.clearSession();
     }
-  } else {
+    currentUser = null;
+    pendingPanel?.classList.add('hidden');
+    appNavbar?.classList.add('hidden');
+    pageSections.forEach(s => s.classList.add('hidden'));
+
     if (dynamicAuthContainer) {
       if (typeof AuthPopup !== 'undefined' && AuthPopup.renderAuthModal) {
         dynamicAuthContainer.innerHTML = AuthPopup.renderAuthModal();
@@ -141,16 +151,110 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function showPendingPanel(user) {
+    currentUser = user;
+    if (typeof AuthSession !== 'undefined' && AuthSession.saveUser) {
+      AuthSession.saveUser(currentUser);
+    }
+    if (dynamicAuthContainer) dynamicAuthContainer.innerHTML = '';
+    appNavbar?.classList.add('hidden');
+    pageSections.forEach(s => s.classList.add('hidden'));
+    pendingPanel?.classList.remove('hidden');
+
+    if (window.history && window.history.pushState) {
+      window.history.pushState({ view: 'pending' }, '');
+    }
+  }
+
+  function enterApprovedPortal(user) {
+    currentUser = user;
+    if (typeof AuthSession !== 'undefined' && AuthSession.saveUser) {
+      AuthSession.saveUser(currentUser);
+    }
+    if (dynamicAuthContainer) dynamicAuthContainer.innerHTML = '';
+    pendingPanel?.classList.add('hidden');
+    appNavbar?.classList.remove('hidden');
+    pageSections.forEach(s => s.classList.add('hidden'));
+    document.getElementById('pageHome')?.classList.remove('hidden');
+    loadPublicData();
+    renderUserData();
+    checkNotifications();
+  }
+
+  // Listener tombol kembali di dalam halaman Pending (mendukung berbagai atribut tombol)
+  if (pendingPanel) {
+    pendingPanel.addEventListener('click', (e) => {
+      const backTrigger = e.target.closest(
+        '#btnBackToLogin, #btnPendingBack, [data-action="back-login"], .btn-back-login, button, a'
+      );
+      if (!backTrigger) return;
+      const label = (backTrigger.textContent || '').trim().toLowerCase();
+      if (
+        backTrigger.matches('#btnBackToLogin, #btnPendingBack, [data-action="back-login"], .btn-back-login') ||
+        label.includes('kembali') ||
+        label.includes('login') ||
+        label.includes('keluar')
+      ) {
+        e.preventDefault();
+        showLoginModal();
+      }
+    });
+  }
+
+  window.addEventListener('popstate', () => {
+    if (pendingPanel && !pendingPanel.classList.contains('hidden')) {
+      showLoginModal();
+    }
+  });
+
+  const savedUser = (typeof AuthSession !== 'undefined' && AuthSession.getUser) ? AuthSession.getUser() : null;
+
+  if (savedUser && savedUser.email) {
+    currentUser = savedUser;
+    const st = String(currentUser.status || currentUser.statusAcc || 'PENDING').trim().toUpperCase();
+    if (st === 'APPROVED') {
+      enterApprovedPortal(currentUser);
+      refreshCurrentUserFromServer();
+    } else if (st === 'REJECTED') {
+      showLoginModal();
+    } else {
+      showPendingPanel(currentUser);
+      refreshCurrentUserFromServer();
+    }
+  } else {
+    showLoginModal();
+  }
+
   async function refreshCurrentUserFromServer() {
     if (!currentUser || !currentUser.email) return;
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getAllMembers&t=${Date.now()}`);
       const members = await res.json();
-      const freshUser = members.find(m => m.email && String(m.email).trim().toLowerCase() === String(currentUser.email).trim().toLowerCase());
+      const freshUser = Array.isArray(members)
+        ? members.find(m => m.email && String(m.email).trim().toLowerCase() === String(currentUser.email).trim().toLowerCase())
+        : null;
+
       if (freshUser) {
+        const prevStatus = String(currentUser.status || 'PENDING').trim().toUpperCase();
+        const nextStatus = String(freshUser.status || 'PENDING').trim().toUpperCase();
         currentUser = freshUser;
-        if (typeof AuthSession !== 'undefined') AuthSession.saveUser(currentUser);
-        renderUserData();
+
+        if (typeof AuthSession !== 'undefined' && AuthSession.saveUser) {
+          AuthSession.saveUser(currentUser);
+        }
+
+        if (nextStatus === 'APPROVED') {
+          if (prevStatus !== 'APPROVED' || (pendingPanel && !pendingPanel.classList.contains('hidden'))) {
+            enterApprovedPortal(currentUser);
+          } else {
+            renderUserData();
+          }
+        } else if (nextStatus === 'REJECTED') {
+          alert('Maaf, pendaftaran akun Anda ditolak oleh admin.');
+          showLoginModal();
+        } else {
+          renderUserData();
+        }
       }
     } catch (e) {}
   }
@@ -172,25 +276,19 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getAllMembers&t=${Date.now()}`);
           const members = await res.json();
-          const user = members.find(m => m.email && String(m.email).trim().toLowerCase() === reqEmail && String(m.password).trim() === reqPass);
+          const user = Array.isArray(members)
+            ? members.find(m => m.email && String(m.email).trim().toLowerCase() === reqEmail && String(m.password).trim() === reqPass)
+            : null;
 
           if (user) {
-            currentUser = user;
-            if (typeof AuthSession !== 'undefined') AuthSession.saveUser(currentUser);
             const status = String(user.status || 'PENDING').trim().toUpperCase();
-
             if (status === 'APPROVED') {
-              dynamicAuthContainer.innerHTML = '';
-              appNavbar.classList.remove('hidden');
-              document.getElementById('pageHome').classList.remove('hidden');
-              loadPublicData();
-              renderUserData();
-              checkNotifications();
+              enterApprovedPortal(user);
             } else if (status === 'REJECTED') {
               alert('Maaf, pendaftaran akun Anda ditolak oleh admin.');
+              showLoginModal();
             } else {
-              dynamicAuthContainer.innerHTML = '';
-              pendingPanel.classList.remove('hidden');
+              showPendingPanel(user);
             }
           } else {
             alert('Email atau Password salah!');
@@ -198,8 +296,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
           alert('Kesalahan jaringan: ' + err);
         } finally {
-          submitBtn.disabled = false;
-          submitBtn.innerText = 'Masuk ke Portal';
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerText = 'Masuk ke Portal';
+          }
         }
       });
     }
@@ -219,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
-        const nik = document.getElementById('regNik').value.trim().replace(/\D/g, "");
+        const nik = document.getElementById('regNik').value.trim().replace(/\D/g, '');
         if (nik.length !== 16 || isNaN(nik)) {
           alert('NIK harus 16 digit angka!');
           submitBtn.disabled = false;
@@ -256,24 +356,23 @@ document.addEventListener('DOMContentLoaded', () => {
           const res = await fetch(CONFIG.APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify(payload) });
           const data = await res.json();
           if (data.status === 'success') {
-            dynamicAuthContainer.innerHTML = '';
-            pendingPanel.classList.remove('hidden');
+            showPendingPanel({ ...payload, status: 'PENDING' });
           } else {
             alert(data.message || 'Pendaftaran gagal.');
           }
         } catch (err) {
           alert('Gagal daftar: ' + err);
         } finally {
-          submitBtn.disabled = false;
-          submitBtn.innerText = 'Daftar Akun Sekarang';
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerText = 'Daftar Akun Sekarang';
+          }
         }
       });
     }
   }
 
-  const navLinks = document.querySelectorAll('.nav-link');
-  const pageSections = document.querySelectorAll('.page-section');
-
+  // --- NAVIGASI HALAMAN ---
   navLinks.forEach(link => {
     link.addEventListener('click', (e) => {
       e.preventDefault();
@@ -299,6 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  // --- KEGIATAN ---
   function renderActivitiesList(acts) {
     const container = document.getElementById('publicActivitiesContainer');
     if (!container) return;
@@ -312,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const userBatch = currentUser ? String(currentUser.angkatan || '').trim() : '';
 
     container.innerHTML = list.map(a => {
-      const parts = a.participants ? String(a.participants).split(",").map(s => s.trim()).filter(Boolean) : [];
+      const parts = a.participants ? String(a.participants).split(',').map(s => s.trim()).filter(Boolean) : [];
       const isRegistered = currentUser && parts.includes(currentUser.nama);
       const quotaNum = parseInt(a.quota) || 0;
       const isFull = quotaNum > 0 && parts.length >= quotaNum;
@@ -325,25 +425,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const targetText = isFreeBatch
         ? `Bebas (Semua Angkatan)${batchQuota > 0 ? ` • Butuh ${batchQuota} orang` : ''}`
-        : `Angkatan ${targetBatch} • Butuh ${batchQuota > 0 ? batchQuota + ' orang' : 'bebas'}`;
+        : `Angkatan ${escapeHtml(targetBatch)} • Butuh ${batchQuota > 0 ? batchQuota + ' orang' : 'bebas'}`;
 
       let actionButtonHtml = '';
       if (isRegistered) {
         actionButtonHtml = '<span class="badge-active">✅ Anda Sudah Terdaftar</span>';
       } else if (!batchMatch) {
-        actionButtonHtml = `<button class="btn-secondary" disabled>Khusus Angkatan ${targetBatch}</button>`;
+        actionButtonHtml = `<button class="btn-secondary" disabled>Khusus Angkatan ${escapeHtml(targetBatch)}</button>`;
       } else if (isFull || batchFull) {
         actionButtonHtml = '<button class="btn-secondary" disabled>Kuota Sudah Penuh</button>';
       } else {
-        actionButtonHtml = `<button id="btnAct_${a.id}" onclick="registerActivity('${a.id}')" class="btn-primary">Daftar Kegiatan</button>`;
+        actionButtonHtml = `<button id="btnAct_${escapeHtml(a.id)}" onclick="registerActivity('${escapeHtml(a.id)}')" class="btn-primary">Daftar Kegiatan</button>`;
       }
 
       return `
         <div class="activity-card">
-          <h4>${a.title || '-'}</h4>
-          <p><strong>📅 Tanggal:</strong> ${a.date || '-'}</p>
+          <h4>${escapeHtml(a.title || '-')}</h4>
+          <p><strong>📅 Tanggal:</strong> ${escapeHtml(a.date || '-')}</p>
           <p><strong>🎯 Angkatan & Kebutuhan:</strong> ${targetText}</p>
-          <p><strong>📝 Deskripsi:</strong> ${a.desc || '-'}</p>
+          <p><strong>📝 Deskripsi:</strong> ${escapeHtml(a.desc || '-')}</p>
           ${a.type === 'biasa' ? '<span class="badge-code">ℹ️ Pemberitahuan Umum</span>' : `
             <p><strong>👥 Kuota Terdaftar:</strong> ${parts.length} / ${quotaNum} Peserta</p>
             <div style="margin-top:15px;">
@@ -355,6 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
   }
 
+  // --- DOKUMENTASI KEGIATAN ---
   function renderDocCardsHtml(items) {
     return items.map(d => {
       const idx = publicDocsCache.indexOf(d);
@@ -362,7 +463,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const excerpt = rawDesc.length > 135 ? rawDesc.slice(0, 135) + '...' : rawDesc;
       return `
         <div class="doc-card" onclick="openDocArticleFullscreen(${idx})" style="cursor:pointer; transition:transform 0.16s ease;">
-          <img src="${d.img}" alt="${escapeHtml(d.title)}" class="doc-img">
+          <img src="${escapeHtml(d.img)}" alt="${escapeHtml(d.title)}" class="doc-img">
           <div class="doc-body">
             <span class="doc-date">📅 ${escapeHtml(d.date)}</span>
             <h4>${escapeHtml(d.title)}</h4>
@@ -404,8 +505,8 @@ document.addEventListener('DOMContentLoaded', () => {
             contBox.innerHTML = data.contacts.length ? data.contacts.map(c => `
               <div class="contact-card">
                 <div class="contact-info" style="width:100%;">
-                  <h4>${c.nama}</h4><p>${c.jabatan}</p>
-                  <a href="https://wa.me/${c.wa}" target="_blank" class="btn-wa">💬 Chat WA</a>
+                  <h4>${escapeHtml(c.nama)}</h4><p>${escapeHtml(c.jabatan)}</p>
+                  <a href="https://wa.me/${escapeHtml(c.wa)}" target="_blank" rel="noopener noreferrer" class="btn-wa">💬 Chat WA</a>
                 </div>
               </div>
             `).join('') : '<p class="text-center">Belum ada kontak pengurus.</p>';
@@ -439,12 +540,12 @@ document.addEventListener('DOMContentLoaded', () => {
           if (gameLink && data.links.game) gameLink.href = data.links.game;
         }
       }
-    } catch (err) { console.error('Error loadPublicData:', err); }
+    } catch (err) {
+      console.error('Error loadPublicData:', err);
+    }
   }
 
-  let cachedActiveMembers = [];
-  let selectedPublicAngkatan = 'ALL';
-
+  // --- ANGGOTA AKTIF ---
   async function loadActiveMembers() {
     const grid = document.getElementById('membersGridContainer');
     if (!grid) return;
@@ -453,7 +554,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getAllMembers&t=${Date.now()}`);
       const members = await res.json();
-      cachedActiveMembers = members.filter(m => String(m.status).trim().toUpperCase() === 'APPROVED');
+      cachedActiveMembers = Array.isArray(members)
+        ? members.filter(m => String(m.status).trim().toUpperCase() === 'APPROVED')
+        : [];
 
       renderPublicAngkatanFilter();
       renderMembersGrid();
@@ -478,9 +581,10 @@ document.addEventListener('DOMContentLoaded', () => {
       </button>
       ${batches.map(b => {
         const count = cachedActiveMembers.filter(m => String(m.angkatan || '').trim() === b).length;
+        const safeArg = b.replace(/'/g, "\\'");
         return `
-          <button type="button" class="tab-btn ${selectedPublicAngkatan === b ? 'active' : ''}" onclick="filterPublicMembersByAngkatan('${b}')" style="padding:6px 14px; font-size:12px;">
-            Angkatan ${b} (${count})
+          <button type="button" class="tab-btn ${selectedPublicAngkatan === b ? 'active' : ''}" onclick="filterPublicMembersByAngkatan('${safeArg}')" style="padding:6px 14px; font-size:12px;">
+            Angkatan ${escapeHtml(b)} (${count})
           </button>
         `;
       }).join('')}
@@ -507,20 +611,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     grid.innerHTML = list.map(m => {
-      const kelasStr = m.kelas ? `Kelas ${m.kelas}${m.subKelas || ''}` : '';
-      const angkatanStr = m.angkatan ? `Angkatan ${m.angkatan}` : '';
+      const kelasStr = m.kelas ? `Kelas ${escapeHtml(m.kelas)}${escapeHtml(m.subKelas || '')}` : '';
+      const angkatanStr = m.angkatan ? `Angkatan ${escapeHtml(m.angkatan)}` : '';
       return `
         <div class="member-card">
-          <img src="${m.foto || 'https://via.placeholder.com/70'}" alt="${m.nama}" class="member-avatar zoomable" onclick="openZoomImage(this.src)">
-          <h4>${m.nama}</h4>
-          <p>${m.jabatan || 'Anggota'} • ${m.tingkatan || 'Mula'}</p>
+          <img src="${escapeHtml(m.foto || 'https://via.placeholder.com/70')}" alt="${escapeHtml(m.nama)}" class="member-avatar zoomable" onclick="openZoomImage(this.src)">
+          <h4>${escapeHtml(m.nama)}</h4>
+          <p>${escapeHtml(m.jabatan || 'Anggota')} • ${escapeHtml(m.tingkatan || 'Mula')}</p>
           ${kelasStr ? `<p style="font-size:12px; font-weight:700; color:#3730a3; margin:2px 0;">${kelasStr}${angkatanStr ? ` • ${angkatanStr}` : ''}</p>` : ''}
-          <span style="font-size: 11px; color: #16a34a; font-weight: 700;">${m.sekolah}</span>
+          <span style="font-size: 11px; color: #16a34a; font-weight: 700;">${escapeHtml(m.sekolah)}</span>
         </div>
       `;
     }).join('');
   }
 
+  // --- PERINGKAT / LEADERBOARD ---
   window.switchRankTab = function(type) {
     ['btnRankQuiz', 'btnRankGame', 'btnRankLatihan'].forEach(id => document.getElementById(id)?.classList.remove('active'));
     ['rankQuizContainer', 'rankGameContainer', 'rankLatihanContainer'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
@@ -545,7 +650,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getAllMembers&t=${Date.now()}`);
       const members = await res.json();
-      const users = members.filter(m => String(m.status).trim().toUpperCase() === 'APPROVED');
+      const users = Array.isArray(members)
+        ? members.filter(m => String(m.status).trim().toUpperCase() === 'APPROVED')
+        : [];
 
       if (!users.length) {
         if (contQuiz) contQuiz.innerHTML = '<p class="text-center">Belum ada data peringkat.</p>';
@@ -556,8 +663,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const sortedQuiz = [...users].sort((a, b) => (parseInt(b.skorKuis) || 0) - (parseInt(a.skorKuis) || 0));
         contQuiz.innerHTML = sortedQuiz.map((u, i) => `
           <div class="rank-item">
-            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${u.nama}</h4><p>${u.sekolah}</p></div></div>
-            <div class="rank-score">${u.skorKuis || 0} POIN</div>
+            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${escapeHtml(u.nama)}</h4><p>${escapeHtml(u.sekolah)}</p></div></div>
+            <div class="rank-score">${parseInt(u.skorKuis) || 0} POIN</div>
           </div>
         `).join('');
       }
@@ -566,8 +673,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const sortedGame = [...users].sort((a, b) => (parseInt(b.skorGame) || 0) - (parseInt(a.skorGame) || 0));
         contGame.innerHTML = sortedGame.map((u, i) => `
           <div class="rank-item">
-            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${u.nama}</h4><p>${u.sekolah}</p></div></div>
-            <div class="rank-score">${u.skorGame || 0} POIN</div>
+            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${escapeHtml(u.nama)}</h4><p>${escapeHtml(u.sekolah)}</p></div></div>
+            <div class="rank-score">${parseInt(u.skorGame) || 0} POIN</div>
           </div>
         `).join('');
       }
@@ -580,7 +687,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         contLatihan.innerHTML = sortedPoin.map((u, i) => `
           <div class="rank-item">
-            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${u.nama}</h4><p>${u.hadir || 0} Hadir • ${u.sekolah}</p></div></div>
+            <div class="rank-left"><div class="rank-badge">${i + 1}</div><div class="rank-user-info"><h4>${escapeHtml(u.nama)}</h4><p>${parseInt(u.hadir) || 0} Hadir • ${escapeHtml(u.sekolah)}</p></div></div>
             <div class="rank-score">${u.totalPoin} POIN</div>
           </div>
         `).join('');
@@ -607,7 +714,10 @@ document.addEventListener('DOMContentLoaded', () => {
   window.registerActivity = async function(activityId) {
     if (!currentUser) return;
     const btn = document.getElementById(`btnAct_${activityId}`);
-    if (btn) { btn.disabled = true; btn.innerText = 'Mendaftarkan...'; }
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'Mendaftarkan...';
+    }
 
     try {
       const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
@@ -624,9 +734,85 @@ document.addEventListener('DOMContentLoaded', () => {
       loadPublicActivities();
     } catch (err) {
       alert('Gagal mendaftar: ' + err);
-      if (btn) { btn.disabled = false; btn.innerText = 'Daftar Kegiatan'; }
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = 'Daftar Kegiatan';
+      }
     }
   };
+
+  // --- MODUL BUKU PMR ---
+  function renderBookCategoryTabs() {
+    const container = document.getElementById('publicBooksContainer');
+    if (!container || !container.parentNode) return;
+
+    let filterBar = document.getElementById('publicBookCategoryFilter');
+    if (!filterBar) {
+      filterBar = document.createElement('div');
+      filterBar.id = 'publicBookCategoryFilter';
+      filterBar.style.cssText = 'display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-bottom:16px;';
+      container.parentNode.insertBefore(filterBar, container);
+    }
+
+    const categories = [...new Set(
+      publicBooksCache.map(b => String(b.category || 'Umum').trim()).filter(Boolean)
+    )];
+
+    if (categories.length <= 1) {
+      filterBar.innerHTML = '';
+      return;
+    }
+
+    filterBar.innerHTML = `
+      <button type="button" class="tab-btn ${selectedBookCategory === 'ALL' ? 'active' : ''}" onclick="filterPublicBooks('ALL')" style="padding:6px 14px; font-size:12px;">
+        Semua (${publicBooksCache.length})
+      </button>
+      ${categories.map(cat => {
+        const count = publicBooksCache.filter(b => String(b.category || 'Umum').trim() === cat).length;
+        const safeCatArg = String(cat).replace(/'/g, "\\'");
+        return `
+          <button type="button" class="tab-btn ${selectedBookCategory === cat ? 'active' : ''}" onclick="filterPublicBooks('${safeCatArg}')" style="padding:6px 14px; font-size:12px;">
+            ${escapeHtml(cat)} (${count})
+          </button>
+        `;
+      }).join('')}
+    `;
+  }
+
+  window.filterPublicBooks = function(category) {
+    selectedBookCategory = category;
+    renderBookCategoryTabs();
+    renderPublicBooksCards();
+  };
+
+  function renderPublicBooksCards() {
+    const container = document.getElementById('publicBooksContainer');
+    if (!container) return;
+
+    const list = selectedBookCategory === 'ALL'
+      ? publicBooksCache
+      : publicBooksCache.filter(b => String(b.category || 'Umum').trim() === selectedBookCategory);
+
+    if (!list.length) {
+      container.innerHTML = '<p class="text-center">Belum ada modul buku pada kategori ini.</p>';
+      return;
+    }
+
+    container.innerHTML = list.map(b => {
+      const safeUrl = isSafeHttpUrl(b.url) ? escapeHtml(b.url.trim()) : '';
+      const actionHtml = safeUrl
+        ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn-primary" style="display:inline-block; margin-top:10px; text-decoration:none; padding:10px 18px; font-size:13px;">📥 Buka / Unduh PDF</a>`
+        : '<span class="badge-secondary" style="display:inline-block; margin-top:10px; font-size:12px;">Link belum tersedia</span>';
+
+      return `
+        <div class="book-card">
+          <h4>📖 ${escapeHtml(b.title || 'Modul PMR')}</h4>
+          <p>Kategori: <strong>${escapeHtml(b.category || 'Umum')}</strong></p>
+          ${actionHtml}
+        </div>
+      `;
+    }).join('');
+  }
 
   async function loadPublicBooks() {
     const container = document.getElementById('publicBooksContainer');
@@ -636,18 +822,18 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getBooks&t=${Date.now()}`);
       const books = await res.json();
-      if (!books.length) {
+      publicBooksCache = Array.isArray(books) ? books.filter(b => b && (b.title || b.url)) : [];
+      selectedBookCategory = 'ALL';
+
+      if (!publicBooksCache.length) {
+        const filterBar = document.getElementById('publicBookCategoryFilter');
+        if (filterBar) filterBar.innerHTML = '';
         container.innerHTML = '<p class="text-center">Belum ada modul buku.</p>';
         return;
       }
 
-      container.innerHTML = books.map(b => `
-        <div class="book-card">
-          <h4>📖 ${b.title}</h4>
-          <p>Kategori: <strong>${b.category}</strong></p>
-          <a href="${b.url}" target="_blank" class="btn-primary" style="display:inline-block; margin-top:10px; text-decoration:none; padding:10px 18px; font-size:13px;">📥 Buka / Unduh PDF</a>
-        </div>
-      `).join('');
+      renderBookCategoryTabs();
+      renderPublicBooksCards();
     } catch (err) {
       container.innerHTML = '<p class="text-center" style="color:red;">Gagal memuat buku.</p>';
     }
@@ -660,14 +846,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const contUmum = document.getElementById('docUmumContainer');
 
     if (type === 'lomba') {
-      btnLomba?.classList.add('active'); btnUmum?.classList.remove('active');
-      contLomba?.classList.remove('hidden'); contUmum?.classList.add('hidden');
+      btnLomba?.classList.add('active');
+      btnUmum?.classList.remove('active');
+      contLomba?.classList.remove('hidden');
+      contUmum?.classList.add('hidden');
     } else {
-      btnUmum?.classList.add('active'); btnLomba?.classList.remove('active');
-      contUmum?.classList.remove('hidden'); contLomba?.classList.add('hidden');
+      btnUmum?.classList.add('active');
+      btnLomba?.classList.remove('active');
+      contUmum?.classList.remove('hidden');
+      contLomba?.classList.add('hidden');
     }
   };
 
+  // --- PROFIL & KARTU ANGGOTA ---
   function renderUserData() {
     if (!currentUser) return;
     document.getElementById('userGreeting').innerText = currentUser.nama;
@@ -696,13 +887,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('attAlpha').innerText = currentUser.alpha || 0;
 
     document.getElementById('userInfoDisplay').innerHTML = `
-      <p><strong>NIK:</strong> ${currentUser.nik}</p>
-      <p><strong>Email:</strong> ${currentUser.email}</p>
-      <p><strong>Kelas:</strong> ${kelasFull}</p>
-      <p><strong>Angkatan:</strong> ${currentUser.angkatan || '-'}</p>
-      <p><strong>Sekolah:</strong> ${currentUser.sekolah}</p>
-      <p><strong>Nama Orang Tua:</strong> ${currentUser.namaOrtu || '-'}</p>
-      <p><strong>No HP Ortu:</strong> ${currentUser.noOrtu || '-'}</p>
+      <p><strong>NIK:</strong> ${escapeHtml(currentUser.nik)}</p>
+      <p><strong>Email:</strong> ${escapeHtml(currentUser.email)}</p>
+      <p><strong>Kelas:</strong> ${escapeHtml(kelasFull)}</p>
+      <p><strong>Angkatan:</strong> ${escapeHtml(currentUser.angkatan || '-')}</p>
+      <p><strong>Sekolah:</strong> ${escapeHtml(currentUser.sekolah)}</p>
+      <p><strong>Nama Orang Tua:</strong> ${escapeHtml(currentUser.namaOrtu || '-')}</p>
+      <p><strong>No HP Ortu:</strong> ${escapeHtml(currentUser.noOrtu || '-')}</p>
     `;
   }
 
@@ -754,7 +945,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const acts = await res.json();
       const notifCount = document.getElementById('notifCount');
       const notifBell = document.getElementById('notifBellBtn');
-      if (acts && acts.length > 0 && notifCount) {
+      if (Array.isArray(acts) && acts.length > 0 && notifCount) {
         notifCount.classList.remove('hidden');
         notifCount.innerText = acts.length;
       }
@@ -786,8 +977,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (btnLogout) {
     btnLogout.addEventListener('click', () => {
-      if (typeof AuthSession !== 'undefined') AuthSession.clearSession();
-      location.reload();
+      showLoginModal();
     });
   }
 
@@ -800,9 +990,14 @@ document.addEventListener('DOMContentLoaded', () => {
         img.src = e.target.result;
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          let w = img.width, h = img.height;
-          if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
-          canvas.width = w; canvas.height = h;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxW) {
+            h = Math.round((h * maxW) / w);
+            w = maxW;
+          }
+          canvas.width = w;
+          canvas.height = h;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
           resolve(canvas.toDataURL('image/jpeg', quality));
